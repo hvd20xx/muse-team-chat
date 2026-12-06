@@ -2,9 +2,18 @@
 <rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
   <channel>
     <title>KeptHome &amp; Fieldnote Works</title>
-    <link>https://fieldnoteworks.gumroad.com/</link>
-    <description>Tested home upgrades, clean living essentials, and practical digital guides.</description>
+    <link>https://hvd20xx.github.io/muse-team-chat/</link>
+    <description>Practical home upgrades, clean living essentials, and digital field guides.</description>
     <language>en-us</language>
-    <lastBuildDate>Sun, 06 Dec 2026 15:46:00 GMT</lastBuildDate>
+    <lastBuildDate>Sun, 06 Dec 2026 17:16:00 GMT</lastBuildDate>
+    <item>
+      <title>KeptHome Clean Living &amp; Home Upgrades</title>
+      <link>https://hvd20xx.github.io/muse-team-chat/</link>
+      <guid isPermaLink="false">seed-kepthome-welcome-01</guid>
+      <pubDate>Sun, 06 Dec 2026 17:16:00 GMT</pubDate>
+      <description>Honest home air care specs, 5-year filter math, and practical small-space upgrades from KeptHome.</description>
+      <enclosure url="https://hvd20xx.github.io/muse-team-chat/pub/seed/kepthome.png" type="image/png" />
+      <media:content url="https://hvd20xx.github.io/muse-team-chat/pub/seed/kepthome.png" medium="image" />
+    </item>
   </channel>
 </rss>
