@@ -1,0 +1,8 @@
+{
+  "name": "Muse Team",
+  "short_name": "MuseTeam",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0b141a",
+  "theme_color": "#202c33"
+}
