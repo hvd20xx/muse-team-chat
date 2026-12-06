@@ -1,26 +1,10 @@
 (() => {
-  const PIN_KEY = "muse_team_remote_pin";
-  const URL_KEY = "muse_team_remote_url";
-  const DEFAULT_REMOTE_URL = "https://raises-tips-scale-sat.trycloudflare.com";
+  const TOKEN_KEY = "muse_team_gh_token";
+  const BUS_REPO = "hvd20xx/muse-team-bus";
+  const WORKFLOW_FILE = "chat-worker.yml";
+  const API_BASE = `https://api.github.com/repos/${BUS_REPO}`;
 
-  function resolveInitialUrl() {
-    const params = new URLSearchParams(window.location.search);
-    const qServer = (params.get("server") || "").trim();
-    if (qServer) {
-      const clean = qServer.replace(/\/+$/, "");
-      localStorage.setItem(URL_KEY, clean);
-      return clean;
-    }
-    const saved = localStorage.getItem(URL_KEY);
-    if (saved !== null) return saved.replace(/\/+$/, "");
-    if (window.location.hostname.endsWith("github.io")) {
-      return DEFAULT_REMOTE_URL;
-    }
-    return "";
-  }
-
-  let apiBase = resolveInitialUrl();
-  let pin = localStorage.getItem(PIN_KEY) || "";
+  let token = localStorage.getItem(TOKEN_KEY) || "";
   let chats = [];
   let handleColors = {};
   let activeChatId = null;
@@ -29,11 +13,12 @@
   let dlEnabled = false;
   let lastRenderSig = "";
   let pollTimer = null;
+  const pendingByRoom = {};
+  const blobCache = {};
 
   const pinOverlay = document.getElementById("pin-overlay");
   const pinForm = document.getElementById("pin-form");
-  const serverUrlInput = document.getElementById("server-url-input");
-  const pinInput = document.getElementById("pin-input");
+  const tokenInput = document.getElementById("token-input");
   const pinError = document.getElementById("pin-error");
   const appEl = document.getElementById("app");
   const onlineEl = document.getElementById("online-status");
@@ -51,12 +36,6 @@
   const msgInput = document.getElementById("msg-input");
   const btnDl = document.getElementById("btn-dl");
 
-  serverUrlInput.value = apiBase;
-
-  function apiUrl(path) {
-    return apiBase ? `${apiBase}${path}` : path;
-  }
-
   function fmtTime(iso) {
     if (!iso) return "";
     const d = new Date(iso);
@@ -64,34 +43,88 @@
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   }
 
-  async function api(path, opts = {}) {
-    const headers = Object.assign({ "X-Team-Pin": pin }, opts.headers || {});
-    const res = await fetch(apiUrl(path), Object.assign({}, opts, { headers }));
-    if (res.status === 401) {
-      lockApp("PIN tidak valid atau kedaluwarsa.");
+  function safeRoomFile(chatId) {
+    return "rooms/" + chatId.replace(/:/g, "__") + ".json";
+  }
+
+  function hasAnyPending() {
+    return Object.values(pendingByRoom).some((arr) => arr && arr.length > 0);
+  }
+
+  async function ghJson(path, opts = {}) {
+    const headers = Object.assign(
+      {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json",
+      },
+      opts.headers || {}
+    );
+    const res = await fetch(`${API_BASE}${path}`, Object.assign({}, opts, { headers }));
+    if (res.status === 401 || res.status === 403) {
+      lockApp("Token tidak valid atau scope kurang (butuh repo + workflow).");
       throw new Error("Unauthorized");
     }
+    if (!res.ok) {
+      throw new Error(`GitHub API HTTP ${res.status}`);
+    }
+    if (res.status === 204) return null;
     return res.json();
+  }
+
+  async function ghRawJson(repoPath) {
+    const url = `${API_BASE}/contents/${repoPath}?ref=main&t=${Date.now()}`;
+    const res = await fetch(url, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github.raw",
+      },
+    });
+    if (res.status === 401 || res.status === 403) {
+      lockApp("Token tidak valid atau kedaluwarsa.");
+      throw new Error("Unauthorized");
+    }
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`GitHub raw HTTP ${res.status}`);
+    return res.json();
+  }
+
+  async function ghBlobUrl(repoPath) {
+    if (blobCache[repoPath]) return blobCache[repoPath];
+    const url = `${API_BASE}/contents/${repoPath}?ref=main`;
+    const res = await fetch(url, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github.raw",
+      },
+    });
+    if (!res.ok) throw new Error(`Media HTTP ${res.status}`);
+    const blob = await res.blob();
+    const objUrl = URL.createObjectURL(blob);
+    blobCache[repoPath] = objUrl;
+    return objUrl;
   }
 
   function lockApp(errMsg = "") {
     if (pollTimer) {
-      clearInterval(pollTimer);
+      clearTimeout(pollTimer);
       pollTimer = null;
     }
-    pin = "";
-    localStorage.removeItem(PIN_KEY);
+    token = "";
+    localStorage.removeItem(TOKEN_KEY);
     appEl.classList.add("hidden");
     pinOverlay.classList.remove("hidden");
-    serverUrlInput.value = apiBase;
     pinError.textContent = errMsg;
-    pinInput.value = "";
-    pinInput.focus();
+    tokenInput.value = "";
+    tokenInput.focus();
   }
 
   function setDl(val) {
     dlEnabled = Boolean(val);
     btnDl.classList.toggle("on", dlEnabled);
+  }
+
+  function isRoomPending(chatId) {
+    return (pendingByRoom[chatId] || []).length > 0;
   }
 
   function renderChatList() {
@@ -130,11 +163,11 @@
       top.appendChild(title);
       top.appendChild(tm);
 
+      const pending = isRoomPending(c.id);
       const sub = document.createElement("div");
-      const hasTyping = (c.typing || []).length > 0;
-      sub.className = "row-sub" + (hasTyping ? " typing-text" : "");
-      if (hasTyping) {
-        sub.textContent = `${c.typing.join(", ")} typing...`;
+      sub.className = "row-sub" + (pending ? " typing-text" : "");
+      if (pending) {
+        sub.textContent = "cloud worker memproses...";
       } else if (c.kind === "group" && c.last_sender && c.last_message) {
         sub.textContent = `${c.last_sender}: ${c.last_message}`;
       } else {
@@ -150,14 +183,13 @@
     }
   }
 
-  function updateRoomHeader(chat, typing) {
+  function updateRoomHeader(chat) {
     if (!chat) return;
     roomAvatar.textContent = chat.avatar_text || chat.title.slice(0, 2).toUpperCase();
     roomAvatar.style.background = chat.avatar_color || "#00a884";
     roomTitle.textContent = chat.title;
-    const tList = typing && typing.length ? typing : chat.typing || [];
-    if (tList.length > 0) {
-      roomSub.textContent = `${tList.join(", ")} sedang mengetik...`;
+    if (isRoomPending(chat.id)) {
+      roomSub.textContent = "cloud worker memproses (~15-35s)...";
       roomSub.className = "room-sub typing";
     } else {
       roomSub.textContent = chat.subtitle || "";
@@ -165,9 +197,33 @@
     }
   }
 
-  function renderMessages(chat, messages, typing) {
-    updateRoomHeader(chat, typing);
-    const sig = `${chat.id}|${messages.length}|${messages.map((m) => m.id).join(",")}`;
+  function reconcilePending(chatId, serverMsgs) {
+    const pendings = pendingByRoom[chatId] || [];
+    if (pendings.length === 0) return [];
+    const remaining = [];
+    for (const pm of pendings) {
+      const idx = serverMsgs.findIndex((sm) => sm.id === pm.id);
+      if (idx === -1) {
+        remaining.push(pm);
+      } else {
+        const hasReplyAfter = serverMsgs.slice(idx + 1).some((sm) => sm.sender !== "owner");
+        if (hasReplyAfter) {
+          // Reply arrived in room JSON; clear pending indicator
+        } else {
+          remaining.push(Object.assign({}, pm, { _syncedOwner: true }));
+        }
+      }
+    }
+    pendingByRoom[chatId] = remaining;
+    return remaining.filter((pm) => !pm._syncedOwner);
+  }
+
+  function renderMessages(chat, serverMsgs) {
+    const unsynced = reconcilePending(chat.id, serverMsgs);
+    const messages = serverMsgs.concat(unsynced);
+    updateRoomHeader(chat);
+
+    const sig = `${chat.id}|${messages.length}|${messages.map((m) => m.id).join(",")}|${isRoomPending(chat.id)}`;
     if (sig === lastRenderSig) return;
     lastRenderSig = sig;
 
@@ -180,7 +236,7 @@
       empty.className = "empty-state";
       empty.textContent = chat.kind === "group"
         ? `Belum ada pesan di ${chat.title}. Kirim instruksi pertama di bawah.`
-        : `Chat personal dengan ${chat.title} (${chat.role}).`;
+        : `Chat personal 24/7 dengan ${chat.title} (${chat.role}).`;
       messagesWrap.appendChild(empty);
       return;
     }
@@ -205,34 +261,46 @@
       for (const att of m.attachments || []) {
         const box = document.createElement("div");
         box.className = "att-box";
-        const mediaUrl = apiUrl(`${att.url}?pin=${encodeURIComponent(pin)}`);
-        if (att.kind === "video") {
-          const vid = document.createElement("video");
-          vid.controls = true;
-          vid.playsInline = true;
-          vid.preload = "metadata";
-          vid.src = mediaUrl;
-          box.appendChild(vid);
-        } else if (att.kind === "image") {
-          const img = document.createElement("img");
-          img.src = mediaUrl;
-          img.alt = att.name;
-          img.loading = "lazy";
-          box.appendChild(img);
-        }
-        const link = document.createElement("a");
-        link.className = "att-link";
-        link.href = mediaUrl;
-        link.download = att.name;
-        link.target = "_blank";
-        link.textContent = `Download ${att.name}`;
-        box.appendChild(link);
+        const repoPath = att.repo_path || "";
+        const statusLink = document.createElement("a");
+        statusLink.className = "att-link";
+        statusLink.textContent = `Loading ${att.name}...`;
+        box.appendChild(statusLink);
         bubble.appendChild(box);
+
+        if (repoPath) {
+          ghBlobUrl(repoPath)
+            .then((blobUrl) => {
+              box.innerHTML = "";
+              if (att.kind === "video") {
+                const vid = document.createElement("video");
+                vid.controls = true;
+                vid.playsInline = true;
+                vid.preload = "metadata";
+                vid.src = blobUrl;
+                box.appendChild(vid);
+              } else if (att.kind === "image") {
+                const img = document.createElement("img");
+                img.src = blobUrl;
+                img.alt = att.name;
+                box.appendChild(img);
+              }
+              const dl = document.createElement("a");
+              dl.className = "att-link";
+              dl.href = blobUrl;
+              dl.download = att.name;
+              dl.textContent = `Download ${att.name}`;
+              box.appendChild(dl);
+            })
+            .catch(() => {
+              statusLink.textContent = `Gagal muat ${att.name}`;
+            });
+        }
       }
 
       const meta = document.createElement("div");
       meta.className = "msg-meta";
-      meta.textContent = fmtTime(m.created_at) + (m.direction === "out" ? " ✓✓" : "");
+      meta.textContent = fmtTime(m.created_at) + (m.direction === "out" ? (m._pending ? " ⏳" : " ✓✓") : "");
       bubble.appendChild(meta);
       messagesWrap.appendChild(bubble);
     }
@@ -243,10 +311,11 @@
   }
 
   async function refreshBootstrap() {
-    const data = await api("/api/bootstrap");
+    const data = await ghRawJson("rooms/index.json");
+    if (!data) return;
     chats = data.chats || [];
     handleColors = data.handle_colors || {};
-    onlineEl.textContent = `${data.online_count || 0} agen aktif · Opsi B`;
+    onlineEl.textContent = `${data.online_count || 0} agen · 24/7 Cloud`;
     if (!activeChatId && chats.length > 0 && window.innerWidth >= 768) {
       activeChatId = chats[0].id;
     }
@@ -256,9 +325,11 @@
   async function refreshActiveRoom() {
     if (!activeChatId) return;
     const chat = chats.find((c) => c.id === activeChatId);
-    const res = await api(`/api/messages?chat_id=${encodeURIComponent(activeChatId)}`);
+    const data = await ghRawJson(safeRoomFile(activeChatId));
+    const serverMsgs = (data && data.messages) || [];
     if (chat) {
-      renderMessages(chat, res.messages || [], res.typing || []);
+      renderMessages(chat, serverMsgs);
+      renderChatList();
     }
   }
 
@@ -273,6 +344,18 @@
     messagesWrap.scrollTop = messagesWrap.scrollHeight;
   }
 
+  function scheduleNextPoll() {
+    if (pollTimer) clearTimeout(pollTimer);
+    const delay = hasAnyPending() ? 4000 : 12000;
+    pollTimer = setTimeout(async () => {
+      try {
+        await refreshBootstrap();
+        await refreshActiveRoom();
+      } catch {}
+      scheduleNextPoll();
+    }, delay);
+  }
+
   async function enterApp() {
     pinOverlay.classList.add("hidden");
     appEl.classList.remove("hidden");
@@ -280,36 +363,22 @@
     if (activeChatId) {
       await refreshActiveRoom();
     }
-    if (pollTimer) clearInterval(pollTimer);
-    pollTimer = setInterval(async () => {
-      try {
-        await refreshBootstrap();
-        await refreshActiveRoom();
-      } catch {}
-    }, 2500);
+    scheduleNextPoll();
   }
 
   pinForm.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     pinError.textContent = "";
-    apiBase = serverUrlInput.value.trim().replace(/\/+$/, "");
-    localStorage.setItem(URL_KEY, apiBase);
-    const candidate = pinInput.value.trim();
+    const candidate = tokenInput.value.trim();
+    if (!candidate) return;
+    token = candidate;
     try {
-      const res = await fetch(apiUrl("/api/auth"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin: candidate }),
-      });
-      if (!res.ok) {
-        pinError.textContent = "PIN salah. Coba lagi.";
-        return;
-      }
-      pin = candidate;
-      localStorage.setItem(PIN_KEY, pin);
+      await ghJson("");
+      localStorage.setItem(TOKEN_KEY, token);
       await enterApp();
     } catch {
-      pinError.textContent = "Server tidak terjangkau. Cek Server URL / pastikan laptop & tunnel hidup.";
+      token = "";
+      pinError.textContent = "Token ditolak atau belum punya akses repo hvd20xx/muse-team-bus.";
     }
   });
 
@@ -339,13 +408,10 @@
   btnLock.addEventListener("click", () => lockApp(""));
 
   btnSync.addEventListener("click", async () => {
+    lastRenderSig = "";
     try {
-      await api("/api/sync-bus", { method: "POST" });
       await refreshBootstrap();
-      if (activeChatId === "group:all") {
-        lastRenderSig = "";
-        await refreshActiveRoom();
-      }
+      await refreshActiveRoom();
     } catch {}
   });
 
@@ -368,21 +434,61 @@
     if (!text) return;
     msgInput.value = "";
     msgInput.style.height = "auto";
+
+    const targetRoom = activeChatId;
+    const msgId = `owner_${Date.now()}_${Math.random().toString(16).slice(2, 8)}`;
+    const optimistic = {
+      id: msgId,
+      sender: "owner",
+      direction: "out",
+      pod: "owner",
+      text,
+      created_at: new Date().toISOString(),
+      attachments: [],
+      _pending: true,
+    };
+    pendingByRoom[targetRoom] = (pendingByRoom[targetRoom] || []).concat([optimistic]);
+    lastRenderSig = "";
+    await refreshActiveRoom();
+    renderChatList();
+    messagesWrap.scrollTop = messagesWrap.scrollHeight;
+
     try {
-      await api("/api/send", {
+      await ghJson(`/actions/workflows/${WORKFLOW_FILE}/dispatches`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chat_id: activeChatId, text, download: dlEnabled }),
+        body: JSON.stringify({
+          ref: "main",
+          inputs: {
+            chat_id: targetRoom,
+            text,
+            download: dlEnabled ? "true" : "false",
+            msg_id: msgId,
+          },
+        }),
       });
-      await refreshBootstrap();
-      await refreshActiveRoom();
-      messagesWrap.scrollTop = messagesWrap.scrollHeight;
-    } catch {}
+      scheduleNextPoll();
+    } catch (err) {
+      pendingByRoom[targetRoom] = (pendingByRoom[targetRoom] || []).filter((m) => m.id !== msgId);
+      const chat = chats.find((c) => c.id === targetRoom);
+      if (chat) {
+        renderMessages(chat, [
+          {
+            id: `err_${Date.now()}`,
+            sender: "system",
+            direction: "in",
+            text: `Gagal memicu workflow cloud: ${err.message}`,
+            created_at: new Date().toISOString(),
+            attachments: [],
+          },
+        ]);
+      }
+    }
   });
 
-  if (pin) {
+  if (token) {
     enterApp().catch(() => lockApp(""));
   } else {
-    pinInput.focus();
+    tokenInput.focus();
   }
 })();
