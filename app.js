@@ -6,7 +6,6 @@
 
   let token = localStorage.getItem(TOKEN_KEY) || "";
   let chats = [];
-  let handleColors = {};
   let activeChatId = null;
   let currentFilter = "all";
   let searchQuery = "";
@@ -43,12 +42,23 @@
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   }
 
+  function cleanMetaText(str) {
+    return (str || "").replace(/\s*·\s*/g, ", ").replace(/\s*—\s*/g, ", ");
+  }
+
   function safeRoomFile(chatId) {
     return "rooms/" + chatId.replace(/:/g, "__") + ".json";
   }
 
   function hasAnyPending() {
     return Object.values(pendingByRoom).some((arr) => arr && arr.length > 0);
+  }
+
+  function avatarVariantClass(chat) {
+    if (!chat) return "avatar--dm";
+    if (chat.kind === "group") return "avatar--group";
+    if (chat.video_capable) return "avatar--video";
+    return "avatar--dm";
   }
 
   async function ghJson(path, opts = {}) {
@@ -61,7 +71,7 @@
     );
     const res = await fetch(`${API_BASE}${path}`, Object.assign({}, opts, { headers }));
     if (res.status === 401 || res.status === 403) {
-      lockApp("Token tidak valid atau scope kurang (butuh repo + workflow).");
+      lockApp("Token tidak valid atau scope kurang (butuh repo dan workflow).");
       throw new Error("Unauthorized");
     }
     if (!res.ok) {
@@ -121,6 +131,7 @@
   function setDl(val) {
     dlEnabled = Boolean(val);
     btnDl.classList.toggle("on", dlEnabled);
+    btnDl.setAttribute("aria-pressed", dlEnabled ? "true" : "false");
   }
 
   function isRoomPending(chatId) {
@@ -138,12 +149,13 @@
 
     chatItemsEl.innerHTML = "";
     for (const c of filtered) {
-      const row = document.createElement("div");
+      const row = document.createElement("button");
+      row.type = "button";
       row.className = "chat-row" + (c.id === activeChatId ? " active" : "");
 
       const av = document.createElement("div");
-      av.className = "avatar";
-      av.style.background = c.avatar_color || "#00a884";
+      av.className = `avatar ${avatarVariantClass(c)}`;
+      av.setAttribute("aria-hidden", "true");
       av.textContent = c.avatar_text || c.title.slice(0, 2).toUpperCase();
 
       const main = document.createElement("div");
@@ -167,11 +179,11 @@
       const sub = document.createElement("div");
       sub.className = "row-sub" + (pending ? " typing-text" : "");
       if (pending) {
-        sub.textContent = "cloud worker memproses...";
+        sub.textContent = "Cloud worker sedang memproses...";
       } else if (c.kind === "group" && c.last_sender && c.last_message) {
         sub.textContent = `${c.last_sender}: ${c.last_message}`;
       } else {
-        sub.textContent = c.last_message || c.subtitle || "";
+        sub.textContent = cleanMetaText(c.last_message || c.subtitle || "");
       }
 
       main.appendChild(top);
@@ -185,14 +197,14 @@
 
   function updateRoomHeader(chat) {
     if (!chat) return;
+    roomAvatar.className = `avatar ${avatarVariantClass(chat)}`;
     roomAvatar.textContent = chat.avatar_text || chat.title.slice(0, 2).toUpperCase();
-    roomAvatar.style.background = chat.avatar_color || "#00a884";
     roomTitle.textContent = chat.title;
     if (isRoomPending(chat.id)) {
-      roomSub.textContent = "cloud worker memproses (~15-35s)...";
+      roomSub.textContent = "Cloud worker memproses (~15-35s)...";
       roomSub.className = "room-sub typing";
     } else {
-      roomSub.textContent = chat.subtitle || "";
+      roomSub.textContent = cleanMetaText(chat.subtitle || "");
       roomSub.className = "room-sub";
     }
   }
@@ -207,9 +219,7 @@
         remaining.push(pm);
       } else {
         const hasReplyAfter = serverMsgs.slice(idx + 1).some((sm) => sm.sender !== "owner");
-        if (hasReplyAfter) {
-          // Reply arrived in room JSON; clear pending indicator
-        } else {
+        if (!hasReplyAfter) {
           remaining.push(Object.assign({}, pm, { _syncedOwner: true }));
         }
       }
@@ -249,8 +259,17 @@
       if (chat.kind === "group" && m.direction === "in" && !isSys) {
         const senderEl = document.createElement("div");
         senderEl.className = "msg-sender";
-        senderEl.style.color = handleColors[m.sender] || "#25d366";
-        senderEl.textContent = m.pod ? `${m.sender} · ${m.role || m.pod}` : m.sender;
+        const nameSpan = document.createElement("span");
+        nameSpan.className = "msg-sender-name";
+        nameSpan.textContent = m.sender;
+        senderEl.appendChild(nameSpan);
+
+        if (m.role || m.pod) {
+          const roleSpan = document.createElement("span");
+          roleSpan.className = "msg-sender-role";
+          roleSpan.textContent = m.role || m.pod;
+          senderEl.appendChild(roleSpan);
+        }
         bubble.appendChild(senderEl);
       }
 
@@ -264,7 +283,7 @@
         const repoPath = att.repo_path || "";
         const statusLink = document.createElement("a");
         statusLink.className = "att-link";
-        statusLink.textContent = `Loading ${att.name}...`;
+        statusLink.textContent = `Memuat ${att.name}...`;
         box.appendChild(statusLink);
         bubble.appendChild(box);
 
@@ -289,18 +308,23 @@
               dl.className = "att-link";
               dl.href = blobUrl;
               dl.download = att.name;
-              dl.textContent = `Download ${att.name}`;
+              dl.textContent = `Unduh ${att.name}`;
               box.appendChild(dl);
             })
             .catch(() => {
-              statusLink.textContent = `Gagal muat ${att.name}`;
+              statusLink.textContent = `Gagal memuat ${att.name}`;
             });
         }
       }
 
       const meta = document.createElement("div");
       meta.className = "msg-meta";
-      meta.textContent = fmtTime(m.created_at) + (m.direction === "out" ? (m._pending ? " ⏳" : " ✓✓") : "");
+      const t = fmtTime(m.created_at);
+      if (m.direction === "out") {
+        meta.textContent = t ? `${t} ${m._pending ? "Mengirim" : "Terkirim"}` : (m._pending ? "Mengirim" : "Terkirim");
+      } else {
+        meta.textContent = t;
+      }
       bubble.appendChild(meta);
       messagesWrap.appendChild(bubble);
     }
@@ -314,8 +338,7 @@
     const data = await ghRawJson("rooms/index.json");
     if (!data) return;
     chats = data.chats || [];
-    handleColors = data.handle_colors || {};
-    onlineEl.textContent = `${data.online_count || 0} agen · 24/7 Cloud`;
+    onlineEl.textContent = `${data.online_count || 0} agen aktif`;
     if (!activeChatId && chats.length > 0 && window.innerWidth >= 768) {
       activeChatId = chats[0].id;
     }

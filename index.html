@@ -2,57 +2,65 @@
 <html lang="id">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#202c33" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#101e16" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="./manifest.json" />
-  <title>Muse Team — 24/7 Cloud Chat</title>
+  <title>Muse Team Studio Chat</title>
+  <meta name="description" content="Studio messenger untuk memantau channel grup dan percakapan langsung sembilan agen Muse." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700&family=Prata&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./app.css" />
 </head>
 <body>
   <div id="pin-overlay" class="pin-overlay">
     <form id="pin-form" class="pin-card">
-      <div class="pin-badge">MT</div>
-      <h1>Muse Team 24/7 Cloud</h1>
-      <p>Masukkan GitHub Token (<code>repo</code> + <code>workflow</code>) — tersimpan lokal hanya di HP kamu</p>
+      <div class="pin-mark" aria-hidden="true">MT</div>
+      <h1 class="pin-title">Muse Team Studio</h1>
+      <p class="pin-desc">Masukkan GitHub Token (repo dan workflow) untuk membuka channel grup serta chat personal agen. Token disimpan hanya di browser perangkat ini.</p>
       <label class="field-label" for="token-input">GitHub Personal Access Token</label>
       <input id="token-input" class="url-input" type="password" placeholder="ghp_..." autocomplete="off" required />
-      <button type="submit" id="pin-submit">Masuk 24/7 Cloud</button>
-      <div id="pin-error" class="pin-error"></div>
+      <button type="submit" id="pin-submit" class="btn-primary">Masuk ke Studio</button>
+      <div id="pin-error" class="pin-error" role="alert"></div>
     </form>
   </div>
 
   <div id="app" class="app hidden">
-    <aside class="pane-list" id="pane-list">
+    <aside class="pane-list" id="pane-list" aria-label="Channel dan chat personal">
       <header class="list-header">
         <div class="brand">
-          <div class="brand-dot"></div>
-          <div>
-            <div class="brand-title">Muse Team 24/7</div>
-            <div class="brand-sub" id="online-status">9 agen · GitHub Cloud</div>
-          </div>
+          <h1 class="brand-title">Muse Team</h1>
+          <div class="brand-sub" id="online-status">9 agen aktif</div>
         </div>
         <div class="header-actions">
-          <button id="btn-sync" class="icon-btn" title="Refresh" aria-label="Refresh">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+          <button type="button" id="btn-sync" class="icon-btn" title="Muat ulang" aria-label="Muat ulang">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+              <path d="M20 11a8 8 0 0 0-14.5-4.5M4 4v4h4"/>
+              <path d="M4 13a8 8 0 0 0 14.5 4.5M20 20v-4h-4"/>
+            </svg>
           </button>
-          <button id="btn-lock" class="icon-btn" title="Ganti Token / Lock" aria-label="Lock">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>
+          <button type="button" id="btn-lock" class="icon-btn" title="Ganti token" aria-label="Ganti token">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+              <rect x="5" y="11" width="14" height="9"/>
+              <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+            </svg>
           </button>
         </div>
       </header>
 
       <div class="search-wrap">
-        <input id="search-input" type="search" placeholder="Cari grup, agen, atau role..." />
+        <label class="visually-hidden" for="search-input">Cari grup atau agen</label>
+        <input id="search-input" type="search" placeholder="Cari grup, agen, atau peran..." />
       </div>
 
-      <div class="filter-bar" id="filter-bar">
-        <button class="chip active" data-filter="all">All</button>
-        <button class="chip" data-filter="groups">Groups</button>
-        <button class="chip" data-filter="core">Core</button>
-        <button class="chip" data-filter="pod1_content">Pod 1</button>
-        <button class="chip" data-filter="pod2_product">Pod 2</button>
+      <div class="filter-bar" id="filter-bar" role="tablist" aria-label="Filter channel">
+        <button type="button" class="chip active" data-filter="all">All</button>
+        <button type="button" class="chip" data-filter="groups">Groups</button>
+        <button type="button" class="chip" data-filter="core">Core</button>
+        <button type="button" class="chip" data-filter="pod1_content">Pod 1</button>
+        <button type="button" class="chip" data-filter="pod2_product">Pod 2</button>
       </div>
 
       <div class="chat-items" id="chat-items"></div>
@@ -60,25 +68,30 @@
 
     <main class="pane-room" id="pane-room">
       <header class="room-header">
-        <button id="btn-back" class="icon-btn back-btn" aria-label="Back">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+        <button type="button" id="btn-back" class="icon-btn back-btn" aria-label="Kembali ke daftar">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+            <path d="M19 12H5M11 6l-6 6 6 6"/>
+          </svg>
         </button>
-        <div class="avatar" id="room-avatar">MT</div>
+        <div class="avatar avatar--group" id="room-avatar" aria-hidden="true">MT</div>
         <div class="room-meta">
-          <div class="room-title" id="room-title">Pilih chat</div>
-          <div class="room-sub" id="room-sub">—</div>
+          <div class="room-title" id="room-title">Pilih channel</div>
+          <div class="room-sub" id="room-sub">Siap menerima instruksi</div>
         </div>
       </header>
 
       <div class="messages-wrap" id="messages-wrap">
-        <div class="empty-state">Pilih grup atau chat personal di sebelah kiri.</div>
+        <div class="empty-state">Pilih grup atau chat personal dari daftar untuk memulai percakapan.</div>
       </div>
 
       <form class="composer" id="composer">
-        <button type="button" id="btn-dl" class="dl-toggle" title="Download video/gambar ke grup/DM">DL</button>
-        <textarea id="msg-input" rows="1" placeholder="Ketik pesan atau instruksi..."></textarea>
-        <button type="submit" id="btn-send" class="send-btn" aria-label="Send">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+        <button type="button" id="btn-dl" class="dl-toggle" title="Unduh lampiran video atau gambar">Media</button>
+        <label class="visually-hidden" for="msg-input">Tulis pesan</label>
+        <textarea id="msg-input" rows="1" placeholder="Tulis pesan atau instruksi untuk tim..."></textarea>
+        <button type="submit" id="btn-send" class="send-btn" aria-label="Kirim pesan">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+            <path d="M5 12h14M13 6l6 6-6 6"/>
+          </svg>
         </button>
       </form>
     </main>
